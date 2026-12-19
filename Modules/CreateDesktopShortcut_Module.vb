@@ -1,5 +1,6 @@
 ﻿Imports System.Windows.Forms
-Imports IWshRuntimeLibrary
+Imports System.Reflection
+Imports System.Runtime.InteropServices
 Imports System.IO
 
 Module CreateDesktopShortcut_Module
@@ -28,19 +29,30 @@ Module CreateDesktopShortcut_Module
         ' Arguments to pass to the program
         Dim arguments As String = ShortcutArgs(gameName)
 
-        ' Create WshShell object
-        Dim wsh As New WshShell()
+        ' Create WScript.Shell through late binding, so the build needs no COM type library (tlbimp)
+        Dim wshType As Type = Type.GetTypeFromProgID("WScript.Shell", True)
+        Dim wsh As Object = Activator.CreateInstance(wshType)
+        Dim shortcut As Object = Nothing
 
-        ' Create the shortcut
-        Dim shortcut As IWshShortcut = CType(wsh.CreateShortcut(shortcutPath), IWshShortcut)
-        shortcut.TargetPath = exePath
-        shortcut.Arguments = arguments
-        shortcut.WorkingDirectory = Path.GetDirectoryName(exePath)
-        shortcut.IconLocation = iconPath
-        shortcut.Description = gameName + " (True Stretched)"
-        shortcut.Save()
+        Try
+            ' Create the shortcut
+            shortcut = ComInvoke(wsh, "CreateShortcut", BindingFlags.InvokeMethod, shortcutPath)
+            ComInvoke(shortcut, "TargetPath", BindingFlags.SetProperty, exePath)
+            ComInvoke(shortcut, "Arguments", BindingFlags.SetProperty, arguments)
+            ComInvoke(shortcut, "WorkingDirectory", BindingFlags.SetProperty, Path.GetDirectoryName(exePath))
+            ComInvoke(shortcut, "IconLocation", BindingFlags.SetProperty, iconPath)
+            ComInvoke(shortcut, "Description", BindingFlags.SetProperty, gameName + " (True Stretched)")
+            ComInvoke(shortcut, "Save", BindingFlags.InvokeMethod)
+        Finally
+            If shortcut IsNot Nothing Then Marshal.FinalReleaseComObject(shortcut)
+            Marshal.FinalReleaseComObject(wsh)
+        End Try
 
     End Sub
+
+    Private Function ComInvoke(ByVal target As Object, ByVal member As String, ByVal flags As BindingFlags, ByVal ParamArray args() As Object) As Object
+        Return target.GetType().InvokeMember(member, flags, Nothing, target, args)
+    End Function
 
     Private Function ShortcutArgs(ByVal gameName As String) As String
         Dim ShortcutArgsGenenerated As String = ""
